@@ -27,6 +27,10 @@ import com.example.aplicacioncarabineros.ui.componentes.Navegacion
 import com.example.aplicacioncarabineros.ui.componentes.obtenerUsuarioOSalir
 import com.example.aplicacioncarabineros.ui.theme.AplicacionCarabinerosTheme
 import kotlinx.coroutines.flow.Flow
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.aplicacioncarabineros.viewmodel.ListaAlumnosUiState
+import com.example.aplicacioncarabineros.viewmodel.ListaAlumnosViewModel
 
 /** LISTA DE ALUMNOS (diseño original: lista + botón largo "+" abajo) */
 class ListaAlumnosActivity : ComponentActivity() {
@@ -34,21 +38,26 @@ class ListaAlumnosActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         obtenerUsuarioOSalir() ?: return
-        val repository = AlumnoRepository(AppDatabase.getInstance(this).alumnoDao())
-        val flujoAlumnos = repository.obtenerAlumnos()
+        val db = AppDatabase.getInstance(this)
+        val repository = AlumnoRepository(db.alumnoDao(), db.grupoDao())
+
+        val viewModel = ViewModelProvider(
+            this,
+            ListaAlumnosViewModel.Factory(repository)
+        )[ListaAlumnosViewModel::class.java]
+
         setContent {
             AplicacionCarabinerosTheme {
-                PantallaListaAlumnos(flujoAlumnos)
+                val estado by viewModel.uiState.collectAsStateWithLifecycle()
+                PantallaListaAlumnos(estado)
             }
         }
     }
 }
 
 @Composable
-fun PantallaListaAlumnos(flujoAlumnos: Flow<List<AlumnoConGrupo>>) {
+fun PantallaListaAlumnos(estado: ListaAlumnosUiState) {
     val context = LocalContext.current
-    // La lista viene de Room y se actualiza sola (null = cargando)
-    val alumnos by flujoAlumnos.collectAsState(initial = null)
 
     Scaffold(
         topBar = { BarraSuperior("Alumnos") },
@@ -60,14 +69,13 @@ fun PantallaListaAlumnos(flujoAlumnos: Flow<List<AlumnoConGrupo>>) {
                 .padding(innerPadding)
                 .padding(20.dp)
         ) {
-            val lista = alumnos
-            val estado = when {
-                lista == null -> "cargando"
-                lista.isEmpty() -> "vacio"
+            val modo = when {
+                estado.cargando -> "cargando"
+                estado.alumnos.isEmpty() -> "vacio"
                 else -> "lista"
             }
             // ANIMACIÓN: fundido entre cargando / vacío / lista
-            Crossfade(targetState = estado, label = "estadoAlumnos", modifier = Modifier.weight(1f)) { e ->
+            Crossfade(targetState = modo, label = "estadoAlumnos", modifier = Modifier.weight(1f)) { e ->
                 when (e) {
                     "cargando" -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator()
@@ -77,7 +85,7 @@ fun PantallaListaAlumnos(flujoAlumnos: Flow<List<AlumnoConGrupo>>) {
                         "Toca el botón + para agregar el primero"
                     )
                     else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
-                        items(lista ?: emptyList(), key = { it.alumno.id }) { item ->
+                        items(estado.alumnos, key = { it.alumno.id }) { item ->
                             AlumnoCard(item, Modifier.animateItem())
                         }
                     }

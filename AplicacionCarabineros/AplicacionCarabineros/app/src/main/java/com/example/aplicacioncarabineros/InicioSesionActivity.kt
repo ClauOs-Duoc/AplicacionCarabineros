@@ -33,6 +33,10 @@ import com.example.aplicacioncarabineros.ui.componentes.Navegacion
 import com.example.aplicacioncarabineros.ui.theme.AplicacionCarabinerosTheme
 import com.example.aplicacioncarabineros.util.Validaciones
 import kotlinx.coroutines.launch
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.aplicacioncarabineros.viewmodel.LoginUiState
+import com.example.aplicacioncarabineros.viewmodel.LoginViewModel
 
 /** INICIAR SESIÓN */
 class InicioSesionActivity : ComponentActivity() {
@@ -43,28 +47,47 @@ class InicioSesionActivity : ComponentActivity() {
         val sesion = SesionManager(this)
         // Si viene desde el registro, llega el correo para no escribirlo de nuevo
         val correoInicial = intent.getStringExtra("correo") ?: ""
+
+        // Crea u obtiene el ViewModel (sobrevive al giro de pantalla)
+        val viewModel = ViewModelProvider(
+            this,
+            LoginViewModel.Factory(repository, correoInicial)
+        )[LoginViewModel::class.java]
+
         setContent {
             AplicacionCarabinerosTheme {
-                PantallaInicioSesion(repository, sesion, correoInicial)
+                // Observa el estado: la pantalla se redibuja sola cuando cambia
+                val estado by viewModel.uiState.collectAsStateWithLifecycle()
+                PantallaInicioSesion(
+                    estado = estado,
+                    sesion = sesion,
+                    onCorreoChange = { viewModel.cambiarCorreo(it) },
+                    onContrasenaChange = { viewModel.cambiarContrasena(it) },
+                    onIniciarSesion = { viewModel.iniciarSesion() }
+                )
             }
         }
     }
 }
 
 @Composable
-fun PantallaInicioSesion(repository: UsuarioRepository, sesion: SesionManager, correoInicial: String) {
+fun PantallaInicioSesion(
+    estado: LoginUiState,
+    sesion: SesionManager,
+    onCorreoChange: (String) -> Unit,
+    onContrasenaChange: (String) -> Unit,
+    onIniciarSesion: () -> Unit
+) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
 
-    // rememberSaveable: lo escrito no se pierde al girar el teléfono
-    var correo by rememberSaveable { mutableStateOf(correoInicial) }
-    var contrasena by rememberSaveable { mutableStateOf("") }
-    var intentoEnviar by rememberSaveable { mutableStateOf(false) }
-    var errorGeneral by remember { mutableStateOf<String?>(null) }
-    var cargando by remember { mutableStateOf(false) }
-
-    val errorCorreo = if (intentoEnviar) Validaciones.validarCorreo(correo) else null
-    val errorContrasena = if (intentoEnviar) Validaciones.validarContrasenaLogin(contrasena) else null
+    // Cuando el ViewModel informa un login exitoso: guarda la sesión y entra a la app
+    LaunchedEffect(estado.usuarioLogueado) {
+        estado.usuarioLogueado?.let { usuario ->
+            sesion.iniciarSesion(usuario.id, usuario.nombreUsuario)
+            Toast.makeText(context, "Inicio de sesión exitoso", Toast.LENGTH_SHORT).show()
+            Navegacion.irAPrincipalLimpiando(context)
+        }
+    }
 
     Scaffold { innerPadding ->
         Column(
@@ -85,19 +108,19 @@ fun PantallaInicioSesion(repository: UsuarioRepository, sesion: SesionManager, c
             Text("Iniciar sesión", style = MaterialTheme.typography.headlineMedium)
 
             CampoTexto(
-                valor = correo,
-                onCambio = { correo = it; errorGeneral = null },
+                valor = estado.correo,
+                onCambio = onCorreoChange,
                 etiqueta = "Correo electrónico",
                 icono = Icons.Filled.Email,
-                error = errorCorreo,
+                error = estado.errorCorreo,
                 tipoTeclado = KeyboardType.Email
             )
             CampoTexto(
-                valor = contrasena,
-                onCambio = { contrasena = it; errorGeneral = null },
+                valor = estado.contrasena,
+                onCambio = onContrasenaChange,
                 etiqueta = "Contraseña",
                 icono = Icons.Filled.Lock,
-                error = errorContrasena,
+                error = estado.errorContrasena,
                 esPassword = true,
                 tipoTeclado = KeyboardType.Password,
                 accionTeclado = ImeAction.Done
@@ -105,7 +128,7 @@ fun PantallaInicioSesion(repository: UsuarioRepository, sesion: SesionManager, c
 
             // ANIMACIÓN: el mensaje de error aparece/desaparece
             AnimatedVisibility(
-                visible = errorGeneral != null,
+                visible = estado.errorGeneral != null,
                 enter = fadeIn() + expandVertically(),
                 exit = fadeOut() + shrinkVertically()
             ) {
@@ -120,37 +143,19 @@ fun PantallaInicioSesion(repository: UsuarioRepository, sesion: SesionManager, c
                             tint = MaterialTheme.colorScheme.onErrorContainer
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text(errorGeneral ?: "", color = MaterialTheme.colorScheme.onErrorContainer)
+                        Text(estado.errorGeneral ?: "", color = MaterialTheme.colorScheme.onErrorContainer)
                     }
                 }
             }
 
             Button(
-                onClick = {
-                    intentoEnviar = true
-                    val valido = Validaciones.validarCorreo(correo) == null &&
-                            Validaciones.validarContrasenaLogin(contrasena) == null
-                    if (valido) {
-                        cargando = true
-                        scope.launch {
-                            val usuario = repository.iniciarSesion(correo, contrasena)
-                            cargando = false
-                            if (usuario != null) {
-                                sesion.iniciarSesion(usuario.id, usuario.nombreUsuario)
-                                Toast.makeText(context, "Inicio de sesión exitoso", Toast.LENGTH_SHORT).show()
-                                Navegacion.irAPrincipalLimpiando(context)
-                            } else {
-                                errorGeneral = "Correo o contraseña incorrectos"
-                            }
-                        }
-                    }
-                },
-                enabled = !cargando,
+                onClick = onIniciarSesion,
+                enabled = !estado.cargando,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp)
             ) {
-                if (cargando) {
+                if (estado.cargando) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(22.dp),
                         strokeWidth = 2.dp,

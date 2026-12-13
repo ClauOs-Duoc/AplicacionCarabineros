@@ -37,6 +37,10 @@ import com.example.aplicacioncarabineros.ui.componentes.obtenerUsuarioOSalir
 import com.example.aplicacioncarabineros.ui.theme.AplicacionCarabinerosTheme
 import com.example.aplicacioncarabineros.util.Formato
 import kotlinx.coroutines.flow.Flow
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.aplicacioncarabineros.viewmodel.PerfilUiState
+import com.example.aplicacioncarabineros.viewmodel.PerfilViewModel
 
 /** PERFIL del usuario conectado (se abre desde el menú ☰) */
 class PerfilActivity : ComponentActivity() {
@@ -45,21 +49,28 @@ class PerfilActivity : ComponentActivity() {
         enableEdgeToEdge()
         val usuarioId = obtenerUsuarioOSalir() ?: return
         val db = AppDatabase.getInstance(this)
-        val flujoUsuario = UsuarioRepository(db.usuarioDao()).observar(usuarioId)
-        val flujoDocumentos = DocumentoRepository(db.documentoDao()).contar(usuarioId)
+
+        val viewModel = ViewModelProvider(
+            this,
+            PerfilViewModel.Factory(
+                usuarioId,
+                UsuarioRepository(db.usuarioDao()),
+                DocumentoRepository(db.documentoDao())
+            )
+        )[PerfilViewModel::class.java]
+
         setContent {
             AplicacionCarabinerosTheme {
-                PantallaPerfil(flujoUsuario, flujoDocumentos)
+                val estado by viewModel.uiState.collectAsStateWithLifecycle()
+                PantallaPerfil(estado)
             }
         }
     }
 }
 
 @Composable
-fun PantallaPerfil(flujoUsuario: Flow<Usuario?>, flujoDocumentos: Flow<Int>) {
+fun PantallaPerfil(estado: PerfilUiState) {
     val context = LocalContext.current
-    val usuario by flujoUsuario.collectAsState(initial = null)
-    val totalDocumentos by flujoDocumentos.collectAsState(initial = 0)
     var mostrarCerrarSesion by remember { mutableStateOf(false) }
 
     // ANIMACIÓN: el avatar aparece con rebote
@@ -81,7 +92,7 @@ fun PantallaPerfil(flujoUsuario: Flow<Usuario?>, flujoDocumentos: Flow<Int>) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            val u = usuario
+            val u = estado.usuario
             val iniciales = u?.nombreUsuario
                 ?.split(" ")
                 ?.filter { it.isNotBlank() }
@@ -107,7 +118,8 @@ fun PantallaPerfil(flujoUsuario: Flow<Usuario?>, flujoDocumentos: Flow<Int>) {
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     DatoConTitulo("Correo electrónico", u?.correo ?: "-")
-                    DatoConTitulo("Documentos cargados", "$totalDocumentos")
+                    DatoConTitulo("Rol", u?.rol ?: "-")
+                    DatoConTitulo("Documentos cargados", "${estado.totalDocumentos}")
                     DatoConTitulo("Miembro desde", u?.let { Formato.fecha(it.fechaRegistro) } ?: "-")
                 }
             }

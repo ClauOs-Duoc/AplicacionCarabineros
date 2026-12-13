@@ -35,6 +35,10 @@ import com.example.aplicacioncarabineros.ui.componentes.obtenerUsuarioOSalir
 import com.example.aplicacioncarabineros.ui.theme.AplicacionCarabinerosTheme
 import com.example.aplicacioncarabineros.util.Validaciones
 import kotlinx.coroutines.launch
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.aplicacioncarabineros.viewmodel.EditarUsuarioUiState
+import com.example.aplicacioncarabineros.viewmodel.EditarUsuarioViewModel
 
 /** EDITAR DATOS DE USUARIO: nombre, correo y (opcional) contraseña */
 class EditarUsuarioActivity : ComponentActivity() {
@@ -44,51 +48,58 @@ class EditarUsuarioActivity : ComponentActivity() {
         val usuarioId = obtenerUsuarioOSalir() ?: return
         val repository = UsuarioRepository(AppDatabase.getInstance(this).usuarioDao())
         val sesion = SesionManager(this)
+
+        val viewModel = ViewModelProvider(
+            this,
+            EditarUsuarioViewModel.Factory(usuarioId, repository)
+        )[EditarUsuarioViewModel::class.java]
+
         setContent {
             AplicacionCarabinerosTheme {
-                PantallaEditarUsuario(usuarioId, repository, sesion)
+                val estado by viewModel.uiState.collectAsStateWithLifecycle()
+                PantallaEditarUsuario(
+                    estado = estado,
+                    usuarioId = usuarioId,
+                    sesion = sesion,
+                    onNombreChange = { viewModel.cambiarNombre(it) },
+                    onCorreoChange = { viewModel.cambiarCorreo(it) },
+                    onNuevaContrasenaChange = { viewModel.cambiarNuevaContrasena(it) },
+                    onRepetirChange = { viewModel.cambiarRepetirContrasena(it) },
+                    onContrasenaActualChange = { viewModel.cambiarContrasenaActual(it) },
+                    onGuardar = { viewModel.guardar() }
+                )
             }
         }
     }
 }
 
 @Composable
-fun PantallaEditarUsuario(usuarioId: Long, repository: UsuarioRepository, sesion: SesionManager) {
+fun PantallaEditarUsuario(
+    estado: EditarUsuarioUiState,
+    usuarioId: Long,
+    sesion: SesionManager,
+    onNombreChange: (String) -> Unit,
+    onCorreoChange: (String) -> Unit,
+    onNuevaContrasenaChange: (String) -> Unit,
+    onRepetirChange: (String) -> Unit,
+    onContrasenaActualChange: (String) -> Unit,
+    onGuardar: () -> Unit
+) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
 
-    var nombreUsuario by rememberSaveable { mutableStateOf("") }
-    var correo by rememberSaveable { mutableStateOf("") }
-    var nuevaContrasena by rememberSaveable { mutableStateOf("") }
-    var repetirContrasena by rememberSaveable { mutableStateOf("") }
-    var contrasenaActual by rememberSaveable { mutableStateOf("") }
-    var datosCargados by rememberSaveable { mutableStateOf(false) }
-    var intentoEnviar by rememberSaveable { mutableStateOf(false) }
-    var errorGeneral by remember { mutableStateOf<String?>(null) }
-    var guardando by remember { mutableStateOf(false) }
-
-    // Carga los datos actuales UNA vez (si se gira el teléfono, no los vuelve a pisar)
-    LaunchedEffect(usuarioId) {
-        if (!datosCargados) {
-            repository.buscarPorId(usuarioId)?.let { u ->
-                nombreUsuario = u.nombreUsuario
-                correo = u.correo
-            }
-            datosCargados = true
+    // Cuando se guardó: actualiza el nombre guardado en la sesión, avisa y cierra la pantalla
+    LaunchedEffect(estado.guardadoExitoso) {
+        if (estado.guardadoExitoso) {
+            sesion.iniciarSesion(usuarioId, estado.nombreUsuario.trim())
+            Toast.makeText(context, "Datos actualizados", Toast.LENGTH_SHORT).show()
+            (context as? Activity)?.finish()
         }
     }
-
-    val errorNombre = if (intentoEnviar) Validaciones.validarNombreUsuario(nombreUsuario) else null
-    val errorCorreo = if (intentoEnviar) Validaciones.validarCorreo(correo) else null
-    val errorNueva = if (intentoEnviar) Validaciones.validarNuevaContrasena(nuevaContrasena) else null
-    val errorRepetir = if (intentoEnviar && nuevaContrasena.isNotEmpty())
-        Validaciones.validarRepetirContrasena(nuevaContrasena, repetirContrasena) else null
-    val errorActual = if (intentoEnviar) Validaciones.validarContrasenaLogin(contrasenaActual) else null
 
     Scaffold(
         topBar = { BarraSuperior(titulo = "Editar datos", mostrarVolver = true, mostrarMenu = false) }
     ) { innerPadding ->
-        if (!datosCargados) {
+        if (!estado.datosCargados) {
             Box(Modifier.fillMaxSize().padding(innerPadding), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
@@ -104,44 +115,44 @@ fun PantallaEditarUsuario(usuarioId: Long, repository: UsuarioRepository, sesion
             ) {
                 Text("Datos de la cuenta", style = MaterialTheme.typography.titleMedium)
                 CampoTexto(
-                    valor = nombreUsuario,
-                    onCambio = { nombreUsuario = it },
+                    valor = estado.nombreUsuario,
+                    onCambio = onNombreChange,
                     etiqueta = "Nombre de usuario",
                     icono = Icons.Filled.Person,
-                    error = errorNombre
+                    error = estado.errorNombre
                 )
                 CampoTexto(
-                    valor = correo,
-                    onCambio = { correo = it; errorGeneral = null },
+                    valor = estado.correo,
+                    onCambio = onCorreoChange,
                     etiqueta = "Correo electrónico",
                     icono = Icons.Filled.Email,
-                    error = errorCorreo,
+                    error = estado.errorCorreo,
                     tipoTeclado = KeyboardType.Email
                 )
 
                 Text("Cambiar contraseña (opcional)", style = MaterialTheme.typography.titleMedium)
                 CampoTexto(
-                    valor = nuevaContrasena,
-                    onCambio = { nuevaContrasena = it },
+                    valor = estado.nuevaContrasena,
+                    onCambio = onNuevaContrasenaChange,
                     etiqueta = "Nueva contraseña",
                     icono = Icons.Filled.Lock,
-                    error = errorNueva,
+                    error = estado.errorNueva,
                     esPassword = true,
                     tipoTeclado = KeyboardType.Password
                 )
-                IndicadorSeguridadContrasena(nuevaContrasena)
+                IndicadorSeguridadContrasena(estado.nuevaContrasena)
                 // ANIMACIÓN: "repetir" solo aparece si se escribe una contraseña nueva
                 AnimatedVisibility(
-                    visible = nuevaContrasena.isNotEmpty(),
+                    visible = estado.nuevaContrasena.isNotEmpty(),
                     enter = expandVertically() + fadeIn(),
                     exit = shrinkVertically() + fadeOut()
                 ) {
                     CampoTexto(
-                        valor = repetirContrasena,
-                        onCambio = { repetirContrasena = it },
+                        valor = estado.repetirContrasena,
+                        onCambio = onRepetirChange,
                         etiqueta = "Repetir nueva contraseña",
                         icono = Icons.Filled.LockReset,
-                        error = errorRepetir,
+                        error = estado.errorRepetir,
                         esPassword = true,
                         tipoTeclado = KeyboardType.Password
                     )
@@ -149,18 +160,18 @@ fun PantallaEditarUsuario(usuarioId: Long, repository: UsuarioRepository, sesion
 
                 Text("Confirma con tu contraseña actual", style = MaterialTheme.typography.titleMedium)
                 CampoTexto(
-                    valor = contrasenaActual,
-                    onCambio = { contrasenaActual = it; errorGeneral = null },
+                    valor = estado.contrasenaActual,
+                    onCambio = onContrasenaActualChange,
                     etiqueta = "Contraseña actual",
                     icono = Icons.Filled.Key,
-                    error = errorActual,
+                    error = estado.errorActual,
                     esPassword = true,
                     tipoTeclado = KeyboardType.Password,
                     accionTeclado = ImeAction.Done
                 )
 
                 AnimatedVisibility(
-                    visible = errorGeneral != null,
+                    visible = estado.errorGeneral != null,
                     enter = fadeIn() + expandVertically(),
                     exit = fadeOut() + shrinkVertically()
                 ) {
@@ -171,7 +182,7 @@ fun PantallaEditarUsuario(usuarioId: Long, repository: UsuarioRepository, sesion
                         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Filled.ErrorOutline, null, tint = MaterialTheme.colorScheme.onErrorContainer)
                             Spacer(Modifier.width(8.dp))
-                            Text(errorGeneral ?: "", color = MaterialTheme.colorScheme.onErrorContainer)
+                            Text(estado.errorGeneral ?: "", color = MaterialTheme.colorScheme.onErrorContainer)
                         }
                     }
                 }
@@ -186,36 +197,11 @@ fun PantallaEditarUsuario(usuarioId: Long, repository: UsuarioRepository, sesion
                     ) { Text("Cancelar") }
 
                     Button(
-                        onClick = {
-                            intentoEnviar = true
-                            val repetirOk = nuevaContrasena.isEmpty() ||
-                                    Validaciones.validarRepetirContrasena(nuevaContrasena, repetirContrasena) == null
-                            val valido = Validaciones.validarNombreUsuario(nombreUsuario) == null &&
-                                    Validaciones.validarCorreo(correo) == null &&
-                                    Validaciones.validarNuevaContrasena(nuevaContrasena) == null &&
-                                    repetirOk &&
-                                    Validaciones.validarContrasenaLogin(contrasenaActual) == null
-                            if (valido) {
-                                guardando = true
-                                scope.launch {
-                                    val error = repository.actualizarDatos(
-                                        usuarioId, nombreUsuario, correo, contrasenaActual, nuevaContrasena
-                                    )
-                                    guardando = false
-                                    if (error == null) {
-                                        sesion.iniciarSesion(usuarioId, nombreUsuario.trim()) // actualiza el nombre guardado
-                                        Toast.makeText(context, "Datos actualizados", Toast.LENGTH_SHORT).show()
-                                        (context as? Activity)?.finish()
-                                    } else {
-                                        errorGeneral = error
-                                    }
-                                }
-                            }
-                        },
-                        enabled = !guardando,
+                        onClick = onGuardar,
+                        enabled = !estado.guardando,
                         modifier = Modifier.weight(1f)
                     ) {
-                        if (guardando) {
+                        if (estado.guardando) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(20.dp),
                                 strokeWidth = 2.dp,

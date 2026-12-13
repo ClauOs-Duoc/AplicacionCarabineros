@@ -13,3 +13,6 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Firma del APK: la pauta del EFT pide dejar el .jks y su configuración en el repositorio
+# (apk/carabineros-release.jks + keystore.properties). Es una llave de curso, no de producción.

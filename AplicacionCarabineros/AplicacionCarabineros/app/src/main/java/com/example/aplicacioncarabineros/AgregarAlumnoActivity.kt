@@ -30,6 +30,10 @@ import com.example.aplicacioncarabineros.ui.componentes.obtenerUsuarioOSalir
 import com.example.aplicacioncarabineros.ui.theme.AplicacionCarabinerosTheme
 import com.example.aplicacioncarabineros.util.Validaciones
 import kotlinx.coroutines.launch
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.aplicacioncarabineros.viewmodel.AgregarAlumnoUiState
+import com.example.aplicacioncarabineros.viewmodel.AgregarAlumnoViewModel
 
 /** AGREGAR ALUMNO (mismos campos y botones del proyecto original) */
 class AgregarAlumnoActivity : ComponentActivity() {
@@ -38,31 +42,46 @@ class AgregarAlumnoActivity : ComponentActivity() {
         enableEdgeToEdge()
         obtenerUsuarioOSalir() ?: return
         val repository = AlumnoRepository(AppDatabase.getInstance(this).alumnoDao())
+
+        val viewModel = ViewModelProvider(
+            this,
+            AgregarAlumnoViewModel.Factory(repository)
+        )[AgregarAlumnoViewModel::class.java]
+
         setContent {
             AplicacionCarabinerosTheme {
-                PantallaAgregarAlumno(repository)
+                val estado by viewModel.uiState.collectAsStateWithLifecycle()
+                PantallaAgregarAlumno(
+                    estado = estado,
+                    onNombreChange = { viewModel.cambiarNombre(it) },
+                    onRutChange = { viewModel.cambiarRut(it) },
+                    onTelefonoChange = { viewModel.cambiarTelefono(it) },
+                    onCorreoChange = { viewModel.cambiarCorreo(it) },
+                    onAceptar = { viewModel.agregar() }
+                )
             }
         }
     }
 }
 
 @Composable
-fun PantallaAgregarAlumno(repository: AlumnoRepository) {
+fun PantallaAgregarAlumno(
+    estado: AgregarAlumnoUiState,
+    onNombreChange: (String) -> Unit,
+    onRutChange: (String) -> Unit,
+    onTelefonoChange: (String) -> Unit,
+    onCorreoChange: (String) -> Unit,
+    onAceptar: () -> Unit
+) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
 
-    var nombreCompleto by rememberSaveable { mutableStateOf("") }
-    var rut by rememberSaveable { mutableStateOf("") }
-    var telefono by rememberSaveable { mutableStateOf("") }
-    var correo by rememberSaveable { mutableStateOf("") }
-    var intentoEnviar by rememberSaveable { mutableStateOf(false) }
-    var errorRutRepetido by remember { mutableStateOf<String?>(null) }
-    var guardando by remember { mutableStateOf(false) }
-
-    val errorNombre = if (intentoEnviar) Validaciones.validarNombreCompleto(nombreCompleto) else null
-    val errorRut = if (intentoEnviar) Validaciones.validarRut(rut) ?: errorRutRepetido else errorRutRepetido
-    val errorTelefono = if (intentoEnviar) Validaciones.validarTelefono(telefono) else null
-    val errorCorreo = if (intentoEnviar) Validaciones.validarCorreo(correo) else null
+    // Cuando el alumno se guardó: avisa y vuelve a la lista
+    LaunchedEffect(estado.alumnoAgregado) {
+        if (estado.alumnoAgregado) {
+            Toast.makeText(context, "Alumno agregado correctamente", Toast.LENGTH_SHORT).show()
+            (context as? Activity)?.finish()
+        }
+    }
 
     Scaffold(
         topBar = { BarraSuperior(titulo = "Agregar alumno", mostrarVolver = true, mostrarMenu = false) }
@@ -82,36 +101,44 @@ fun PantallaAgregarAlumno(repository: AlumnoRepository) {
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 CampoTexto(
-                    valor = nombreCompleto,
-                    onCambio = { nombreCompleto = it },
+                    valor = estado.nombreCompleto,
+                    onCambio = onNombreChange,
                     etiqueta = "Nombre completo",
                     icono = Icons.Filled.Person,
-                    error = errorNombre
+                    error = estado.errorNombre
                 )
                 CampoTexto(
-                    valor = rut,
-                    onCambio = { rut = it; errorRutRepetido = null },
+                    valor = estado.rut,
+                    onCambio = onRutChange,
                     etiqueta = "RUT (ej: 12.345.678-5)",
                     icono = Icons.Filled.Badge,
-                    error = errorRut
+                    error = estado.errorRut
                 )
                 CampoTexto(
-                    valor = telefono,
-                    onCambio = { telefono = it },
+                    valor = estado.telefono,
+                    onCambio = onTelefonoChange,
                     etiqueta = "Teléfono de contacto",
                     icono = Icons.Filled.Phone,
-                    error = errorTelefono,
+                    error = estado.errorTelefono,
                     tipoTeclado = KeyboardType.Phone
                 )
                 CampoTexto(
-                    valor = correo,
-                    onCambio = { correo = it },
+                    valor = estado.correo,
+                    onCambio = onCorreoChange,
                     etiqueta = "Correo electrónico",
                     icono = Icons.Filled.Email,
-                    error = errorCorreo,
+                    error = estado.errorCorreo,
                     tipoTeclado = KeyboardType.Email,
                     accionTeclado = ImeAction.Done
                 )
+                // Error general (por ejemplo, si falla la base de datos)
+                if (estado.errorGeneral != null) {
+                    Text(
+                        text = estado.errorGeneral,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
             }
             // botones en la parte inferior
             Row(
@@ -125,27 +152,8 @@ fun PantallaAgregarAlumno(repository: AlumnoRepository) {
                     Text("Cancelar")
                 }
                 Button(
-                    onClick = {
-                        intentoEnviar = true
-                        val valido = Validaciones.validarNombreCompleto(nombreCompleto) == null &&
-                                Validaciones.validarRut(rut) == null &&
-                                Validaciones.validarTelefono(telefono) == null &&
-                                Validaciones.validarCorreo(correo) == null
-                        if (valido) {
-                            guardando = true
-                            scope.launch {
-                                val agregado = repository.agregarAlumno(nombreCompleto, rut, telefono, correo)
-                                guardando = false
-                                if (agregado) {
-                                    Toast.makeText(context, "Alumno agregado correctamente", Toast.LENGTH_SHORT).show()
-                                    (context as? Activity)?.finish() // vuelve a la lista
-                                } else {
-                                    errorRutRepetido = "Ya existe un alumno con este RUT"
-                                }
-                            }
-                        }
-                    },
-                    enabled = !guardando,
+                    onClick = onAceptar,
+                    enabled = !estado.guardando,
                     modifier = Modifier.weight(1f)
                 ) {
                     Text("Aceptar")

@@ -30,7 +30,12 @@ import com.example.aplicacioncarabineros.ui.componentes.Navegacion
 import com.example.aplicacioncarabineros.ui.componentes.obtenerUsuarioOSalir
 import com.example.aplicacioncarabineros.ui.theme.AplicacionCarabinerosTheme
 import kotlinx.coroutines.flow.Flow
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.aplicacioncarabineros.viewmodel.ListaGruposUiState
+import com.example.aplicacioncarabineros.viewmodel.ListaGruposViewModel
 
+/** LISTA DE GRUPOS (diseño original: lista + botón largo "+" abajo) */
 /** LISTA DE GRUPOS (diseño original: lista + botón largo "+" abajo) */
 class ListaGruposActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -38,19 +43,25 @@ class ListaGruposActivity : ComponentActivity() {
         enableEdgeToEdge()
         obtenerUsuarioOSalir() ?: return
         val db = AppDatabase.getInstance(this)
-        val flujoGrupos = GrupoRepository(db.grupoDao(), db.alumnoDao()).obtenerGrupos()
+        val repository = GrupoRepository(db.grupoDao(), db.alumnoDao())
+
+        val viewModel = ViewModelProvider(
+            this,
+            ListaGruposViewModel.Factory(repository)
+        )[ListaGruposViewModel::class.java]
+
         setContent {
             AplicacionCarabinerosTheme {
-                PantallaListaGrupos(flujoGrupos)
+                val estado by viewModel.uiState.collectAsStateWithLifecycle()
+                PantallaListaGrupos(estado)
             }
         }
     }
 }
 
 @Composable
-fun PantallaListaGrupos(flujoGrupos: Flow<List<GrupoConIntegrantes>>) {
+fun PantallaListaGrupos(estado: ListaGruposUiState) {
     val context = LocalContext.current
-    val grupos by flujoGrupos.collectAsState(initial = null)
 
     Scaffold(
         topBar = { BarraSuperior("Grupos") },
@@ -62,20 +73,19 @@ fun PantallaListaGrupos(flujoGrupos: Flow<List<GrupoConIntegrantes>>) {
                 .padding(innerPadding)
                 .padding(20.dp)
         ) {
-            val lista = grupos
-            val estado = when {
-                lista == null -> "cargando"
-                lista.isEmpty() -> "vacio"
+            val modo = when {
+                estado.cargando -> "cargando"
+                estado.grupos.isEmpty() -> "vacio"
                 else -> "lista"
             }
-            Crossfade(targetState = estado, label = "estadoGrupos", modifier = Modifier.weight(1f)) { e ->
+            Crossfade(targetState = modo, label = "estadoGrupos", modifier = Modifier.weight(1f)) { e ->
                 when (e) {
                     "cargando" -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator()
                     }
                     "vacio" -> MensajeVacio("Aún no hay grupos", "Toca el botón + para crear uno con 3 alumnos")
                     else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
-                        items(lista ?: emptyList(), key = { it.grupo.id }) { grupo ->
+                        items(estado.grupos, key = { it.grupo.id }) { grupo ->
                             GrupoCard(grupo, Modifier.animateItem())
                         }
                     }

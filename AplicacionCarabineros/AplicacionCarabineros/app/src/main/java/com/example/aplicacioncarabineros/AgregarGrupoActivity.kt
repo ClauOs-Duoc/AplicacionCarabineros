@@ -25,6 +25,10 @@ import com.example.aplicacioncarabineros.ui.componentes.BarraSuperior
 import com.example.aplicacioncarabineros.ui.componentes.obtenerUsuarioOSalir
 import com.example.aplicacioncarabineros.ui.theme.AplicacionCarabinerosTheme
 import kotlinx.coroutines.launch
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.aplicacioncarabineros.viewmodel.AgregarGrupoUiState
+import com.example.aplicacioncarabineros.viewmodel.AgregarGrupoViewModel
 
 /** AGREGAR GRUPO: elegir 3 alumnos sin grupo (lógica del proyecto original) */
 class AgregarGrupoActivity : ComponentActivity() {
@@ -34,37 +38,39 @@ class AgregarGrupoActivity : ComponentActivity() {
         obtenerUsuarioOSalir() ?: return
         val db = AppDatabase.getInstance(this)
         val repository = GrupoRepository(db.grupoDao(), db.alumnoDao())
+
+        val viewModel = ViewModelProvider(
+            this,
+            AgregarGrupoViewModel.Factory(repository)
+        )[AgregarGrupoViewModel::class.java]
+
         setContent {
             AplicacionCarabinerosTheme {
-                PantallaAgregarGrupo(repository)
+                val estado by viewModel.uiState.collectAsStateWithLifecycle()
+                PantallaAgregarGrupo(
+                    estado = estado,
+                    onSeleccionar = { posicion, alumnoId -> viewModel.seleccionar(posicion, alumnoId) },
+                    onAceptar = { viewModel.crearGrupo() }
+                )
             }
         }
     }
 }
 
 @Composable
-fun PantallaAgregarGrupo(repository: GrupoRepository) {
+fun PantallaAgregarGrupo(
+    estado: AgregarGrupoUiState,
+    onSeleccionar: (Int, Long) -> Unit,
+    onAceptar: () -> Unit
+) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
 
-    // solo los alumnos que todavía no tienen grupo (desde Room)
-    val flujoSinGrupo = remember { repository.obtenerAlumnosSinGrupo() }
-    val sinGrupo by flujoSinGrupo.collectAsState(initial = emptyList())
-
-    // Se guardan los ids (Long) para que rememberSaveable pueda conservarlos al girar
-    var id1 by rememberSaveable { mutableStateOf<Long?>(null) }
-    var id2 by rememberSaveable { mutableStateOf<Long?>(null) }
-    var id3 by rememberSaveable { mutableStateOf<Long?>(null) }
-    var guardando by remember { mutableStateOf(false) }
-
-    val alumno1 = sinGrupo.find { it.id == id1 }
-    val alumno2 = sinGrupo.find { it.id == id2 }
-    val alumno3 = sinGrupo.find { it.id == id3 }
-    val seleccionados = listOfNotNull(alumno1, alumno2, alumno3)
-
-    // para los alumnos sin grupo que no estén elegidos en otro selector
-    fun opcionesPara(actual: Alumno?): List<Alumno> {
-        return sinGrupo.filter { alumno -> alumno == actual || alumno !in seleccionados }
+    // Cuando el grupo se creó: avisa con su número y vuelve a la lista
+    LaunchedEffect(estado.numeroGrupoCreado) {
+        estado.numeroGrupoCreado?.let { numero ->
+            Toast.makeText(context, "Grupo $numero creado correctamente", Toast.LENGTH_SHORT).show()
+            (context as? Activity)?.finish()
+        }
     }
 
     Scaffold(
@@ -84,7 +90,7 @@ fun PantallaAgregarGrupo(repository: GrupoRepository) {
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text("Selecciona 3 alumnos sin grupo", style = MaterialTheme.typography.titleMedium)
-                AnimatedVisibility(visible = sinGrupo.size < 3) {
+                AnimatedVisibility(visible = estado.faltanAlumnos) {
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
                         Text(
                             "No hay suficientes alumnos sin grupo (se necesitan 3). Agrega más alumnos primero.",
@@ -93,9 +99,24 @@ fun PantallaAgregarGrupo(repository: GrupoRepository) {
                         )
                     }
                 }
-                SelectorAlumno("Seleccionar alumno 1", alumno1, opcionesPara(alumno1)) { id1 = it.id }
-                SelectorAlumno("Seleccionar alumno 2", alumno2, opcionesPara(alumno2)) { id2 = it.id }
-                SelectorAlumno("Seleccionar alumno 3", alumno3, opcionesPara(alumno3)) { id3 = it.id }
+                SelectorAlumno(
+                    "Seleccionar alumno 1", estado.alumno1, estado.opcionesPara(estado.alumno1)
+                ) { onSeleccionar(1, it.id) }
+                SelectorAlumno(
+                    "Seleccionar alumno 2", estado.alumno2, estado.opcionesPara(estado.alumno2)
+                ) { onSeleccionar(2, it.id) }
+                SelectorAlumno(
+                    "Seleccionar alumno 3", estado.alumno3, estado.opcionesPara(estado.alumno3)
+                ) { onSeleccionar(3, it.id) }
+
+                // Mensaje de error (por ejemplo, si faltan alumnos por elegir)
+                if (estado.errorGeneral != null) {
+                    Text(
+                        text = estado.errorGeneral,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
             }
             // botones en la parte inferior
             Row(
@@ -109,22 +130,8 @@ fun PantallaAgregarGrupo(repository: GrupoRepository) {
                     Text("Cancelar")
                 }
                 Button(
-                    onClick = {
-                        val a1 = alumno1
-                        val a2 = alumno2
-                        val a3 = alumno3
-                        if (a1 == null || a2 == null || a3 == null) {
-                            Toast.makeText(context, "Debes elegir los 3 alumnos", Toast.LENGTH_SHORT).show()
-                        } else {
-                            guardando = true
-                            scope.launch {
-                                val numero = repository.agregarGrupo(listOf(a1, a2, a3))
-                                Toast.makeText(context, "Grupo $numero creado correctamente", Toast.LENGTH_SHORT).show()
-                                (context as? Activity)?.finish() // vuelve a la lista
-                            }
-                        }
-                    },
-                    enabled = !guardando,
+                    onClick = onAceptar,
+                    enabled = !estado.guardando,
                     modifier = Modifier.weight(1f)
                 ) {
                     Text("Aceptar")

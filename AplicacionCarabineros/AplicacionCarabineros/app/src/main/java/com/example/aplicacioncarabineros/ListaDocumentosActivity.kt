@@ -35,6 +35,10 @@ import com.example.aplicacioncarabineros.ui.componentes.obtenerUsuarioOSalir
 import com.example.aplicacioncarabineros.ui.theme.AplicacionCarabinerosTheme
 import com.example.aplicacioncarabineros.util.Formato
 import kotlinx.coroutines.flow.Flow
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.aplicacioncarabineros.viewmodel.ListaDocumentosUiState
+import com.example.aplicacioncarabineros.viewmodel.ListaDocumentosViewModel
 
 /** VER DOCUMENTOS: lista de documentos del usuario conectado (botón "Documentos" de la barra) */
 class ListaDocumentosActivity : ComponentActivity() {
@@ -43,30 +47,35 @@ class ListaDocumentosActivity : ComponentActivity() {
         enableEdgeToEdge()
         val usuarioId = obtenerUsuarioOSalir() ?: return
         val repo = DocumentoRepository(AppDatabase.getInstance(this).documentoDao())
-        val flujoDocumentos = repo.listar(usuarioId) // se crea una sola vez
+
+        val viewModel = ViewModelProvider(
+            this,
+            ListaDocumentosViewModel.Factory(usuarioId, repo)
+        )[ListaDocumentosViewModel::class.java]
+
         setContent {
             AplicacionCarabinerosTheme {
-                PantallaListaDocumentos(flujoDocumentos)
+                val estado by viewModel.uiState.collectAsStateWithLifecycle()
+                PantallaListaDocumentos(
+                    estado = estado,
+                    onFiltroChange = { viewModel.cambiarFiltro(it) }
+                )
             }
         }
     }
 }
 
 @Composable
-fun PantallaListaDocumentos(flujoDocumentos: Flow<List<Documento>>) {
+fun PantallaListaDocumentos(
+    estado: ListaDocumentosUiState,
+    onFiltroChange: (String) -> Unit
+) {
     val context = LocalContext.current
-    val documentos by flujoDocumentos.collectAsState(initial = null)
-    var filtro by rememberSaveable { mutableStateOf("TODOS") }
+    val filtrados = estado.filtrados
 
-    val lista = documentos
-    val filtrados = when (filtro) {
-        Documento.TIPO_PDF -> lista?.filter { it.tipo == Documento.TIPO_PDF }
-        Documento.TIPO_WORD -> lista?.filter { it.tipo == Documento.TIPO_WORD }
-        else -> lista
-    }
-    val estado = when {
-        lista == null -> "cargando"
-        filtrados.isNullOrEmpty() -> "vacio"
+    val modo = when {
+        estado.cargando -> "cargando"
+        filtrados.isEmpty() -> "vacio"
         else -> "lista"
     }
 
@@ -83,33 +92,33 @@ fun PantallaListaDocumentos(flujoDocumentos: Flow<List<Documento>>) {
             // Filtros (chips de Material 3)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(
-                    "TODOS" to "Todos",
+                    ListaDocumentosUiState.FILTRO_TODOS to "Todos",
                     Documento.TIPO_PDF to "PDF",
                     Documento.TIPO_WORD to "Word"
                 ).forEach { (valor, texto) ->
                     FilterChip(
-                        selected = filtro == valor,
-                        onClick = { filtro = valor },
+                        selected = estado.filtro == valor,
+                        onClick = { onFiltroChange(valor) },
                         label = { Text(texto) },
-                        leadingIcon = if (filtro == valor) {
+                        leadingIcon = if (estado.filtro == valor) {
                             { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
                         } else null
                     )
                 }
             }
 
-            Crossfade(targetState = estado, label = "estadoDocumentos", modifier = Modifier.weight(1f)) { e ->
+            Crossfade(targetState = modo, label = "estadoDocumentos", modifier = Modifier.weight(1f)) { e ->
                 when (e) {
                     "cargando" -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator()
                     }
-                    "vacio" -> VacioDocumentos(hayFiltro = filtro != "TODOS")
+                    "vacio" -> VacioDocumentos(hayFiltro = estado.filtro != ListaDocumentosUiState.FILTRO_TODOS)
                     else -> LazyColumn(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(vertical = 12.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        items(filtrados ?: emptyList(), key = { it.id }) { documento ->
+                        items(filtrados, key = { it.id }) { documento ->
                             TarjetaDocumento(
                                 documento = documento,
                                 modifier = Modifier.animateItem(),

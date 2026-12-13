@@ -1,5 +1,6 @@
 package com.example.aplicacioncarabineros.model
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -20,5 +21,15 @@ data class Usuario(
     val nombreUsuario: String,
     val correo: String,
     val contrasenaHash: String,
-    val fechaRegistro: Long = System.currentTimeMillis()
-)
+    val fechaRegistro: Long = System.currentTimeMillis(),
+    // "Docente" o "Instructor": solo una etiqueta (ambos tienen los mismos permisos).
+    // Se muestra en el perfil y en las evaluaciones ("Evaluado por: Instructor ...").
+    @ColumnInfo(defaultValue = ROL_DOCENTE)
+    val rol: String = ROL_DOCENTE
+) {
+    companion object {
+        const val ROL_DOCENTE = "Docente"
+        const val ROL_INSTRUCTOR = "Instructor"
+        val ROLES = listOf(ROL_DOCENTE, ROL_INSTRUCTOR)
+    }
+}

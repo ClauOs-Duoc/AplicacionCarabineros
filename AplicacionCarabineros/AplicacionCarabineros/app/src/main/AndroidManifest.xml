@@ -2,8 +2,15 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Saber cuándo vuelve la señal para sincronizar solo -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Ubicación aproximada para mostrar el clima del lugar (API externa Open-Meteo) -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
     <application
         android:allowBackup="true"
+        android:usesCleartextTraffic="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
@@ -40,6 +47,12 @@
         <activity android:name=".DetalleAlumnoActivity" android:exported="false" />
         <activity android:name=".ListaGruposActivity" android:exported="false" />
         <activity android:name=".AgregarGrupoActivity" android:exported="false" />
+
+        <!-- Rúbricas y evaluaciones (datos en la API) -->
+        <activity android:name=".ListaRubricasActivity" android:exported="false" />
+        <activity android:name=".CrearRubricaActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".DetalleRubricaActivity" android:exported="false" />
+        <activity android:name=".EvaluarActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
 
         <!-- Documentos -->
         <activity android:name=".ListaDocumentosActivity" android:exported="false" />

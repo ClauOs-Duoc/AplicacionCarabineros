@@ -30,44 +30,68 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.aplicacioncarabineros.data.AppDatabase
 import com.example.aplicacioncarabineros.data.UsuarioRepository
+import com.example.aplicacioncarabineros.model.Usuario
 import com.example.aplicacioncarabineros.ui.componentes.CampoTexto
 import com.example.aplicacioncarabineros.ui.componentes.Navegacion
 import com.example.aplicacioncarabineros.ui.theme.AplicacionCarabinerosTheme
 import com.example.aplicacioncarabineros.util.Validaciones
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.aplicacioncarabineros.viewmodel.RegistroUiState
+import com.example.aplicacioncarabineros.viewmodel.RegistroViewModel
 
-/** REGISTRO DE USUARIOS (mismos campos del proyecto original) */
 class RegistroActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val repository = UsuarioRepository(AppDatabase.getInstance(this).usuarioDao())
+
+        val viewModel = ViewModelProvider(
+            this,
+            RegistroViewModel.Factory(repository)
+        )[RegistroViewModel::class.java]
+
         setContent {
             AplicacionCarabinerosTheme {
-                PantallaRegistro(repository)
+                val estado by viewModel.uiState.collectAsStateWithLifecycle()
+                PantallaRegistro(
+                    estado = estado,
+                    onNombreChange = { viewModel.cambiarNombre(it) },
+                    onCorreoChange = { viewModel.cambiarCorreo(it) },
+                    onContrasenaChange = { viewModel.cambiarContrasena(it) },
+                    onRepetirChange = { viewModel.cambiarRepetirContrasena(it) },
+                    onRolChange = { viewModel.cambiarRol(it) },
+                    onRegistrar = { viewModel.registrar() }
+                )
             }
         }
     }
 }
 
 @Composable
-fun PantallaRegistro(repository: UsuarioRepository) {
+fun PantallaRegistro(
+    estado: RegistroUiState,
+    onNombreChange: (String) -> Unit,
+    onCorreoChange: (String) -> Unit,
+    onContrasenaChange: (String) -> Unit,
+    onRepetirChange: (String) -> Unit,
+    onRolChange: (String) -> Unit,
+    onRegistrar: () -> Unit
+) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
 
-    var nombreUsuario by rememberSaveable { mutableStateOf("") }
-    var correo by rememberSaveable { mutableStateOf("") }
-    var contrasena by rememberSaveable { mutableStateOf("") }
-    var repetirContrasena by rememberSaveable { mutableStateOf("") }
-    var intentoEnviar by rememberSaveable { mutableStateOf(false) }
-    var errorCorreoRepetido by remember { mutableStateOf<String?>(null) }
-    var guardando by remember { mutableStateOf(false) }
-
-    val errorNombre = if (intentoEnviar) Validaciones.validarNombreUsuario(nombreUsuario) else null
-    val errorCorreo = if (intentoEnviar) Validaciones.validarCorreo(correo) ?: errorCorreoRepetido
-    else errorCorreoRepetido
-    val errorContrasena = if (intentoEnviar) Validaciones.validarContrasena(contrasena) else null
-    val errorRepetir = if (intentoEnviar) Validaciones.validarRepetirContrasena(contrasena, repetirContrasena) else null
+    // Cuando la cuenta se crea: avisa y abre el inicio de sesión con el correo ya escrito
+    LaunchedEffect(estado.registroExitoso) {
+        if (estado.registroExitoso) {
+            Toast.makeText(context, "Cuenta creada correctamente", Toast.LENGTH_SHORT).show()
+            Navegacion.abrir(context, InicioSesionActivity::class.java) {
+                putExtra("correo", estado.correo.trim().lowercase())
+            }
+            (context as? Activity)?.finish()
+        }
+    }
 
     Scaffold { innerPadding ->
         Column(
@@ -88,72 +112,71 @@ fun PantallaRegistro(repository: UsuarioRepository) {
             Text("Registro", style = MaterialTheme.typography.headlineMedium)
 
             CampoTexto(
-                valor = nombreUsuario,
-                onCambio = { nombreUsuario = it },
+                valor = estado.nombreUsuario,
+                onCambio = onNombreChange,
                 etiqueta = "Nombre de usuario",
                 icono = Icons.Filled.Person,
-                error = errorNombre
+                error = estado.errorNombre
             )
             CampoTexto(
-                valor = correo,
-                onCambio = { correo = it; errorCorreoRepetido = null },
+                valor = estado.correo,
+                onCambio = onCorreoChange,
                 etiqueta = "Correo electrónico",
                 icono = Icons.Filled.Email,
-                error = errorCorreo,
+                error = estado.errorCorreo,
                 tipoTeclado = KeyboardType.Email
             )
             CampoTexto(
-                valor = contrasena,
-                onCambio = { contrasena = it },
+                valor = estado.contrasena,
+                onCambio = onContrasenaChange,
                 etiqueta = "Contraseña",
                 icono = Icons.Filled.Lock,
-                error = errorContrasena,
+                error = estado.errorContrasena,
                 esPassword = true,
                 tipoTeclado = KeyboardType.Password
             )
-            IndicadorSeguridadContrasena(contrasena)
+            IndicadorSeguridadContrasena(estado.contrasena)
             CampoTexto(
-                valor = repetirContrasena,
-                onCambio = { repetirContrasena = it },
+                valor = estado.repetirContrasena,
+                onCambio = onRepetirChange,
                 etiqueta = "Repetir contraseña",
                 icono = Icons.Filled.LockReset,
-                error = errorRepetir,
+                error = estado.errorRepetir,
                 esPassword = true,
                 tipoTeclado = KeyboardType.Password,
                 accionTeclado = ImeAction.Done
             )
 
+            // ROL: Instructor (carabinero) o Docente (carabinero o civil). Solo es una etiqueta.
+            Text("Rol en la escuela", style = MaterialTheme.typography.labelLarge, modifier = Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                Usuario.ROLES.forEach { rol ->
+                    FilterChip(
+                        selected = estado.rol == rol,
+                        onClick = { onRolChange(rol) },
+                        label = { Text(rol) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            // Error general (por ejemplo, si falla la base de datos)
+            if (estado.errorGeneral != null) {
+                Text(
+                    text = estado.errorGeneral,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+
             Button(
-                onClick = {
-                    intentoEnviar = true
-                    val valido = Validaciones.validarNombreUsuario(nombreUsuario) == null &&
-                            Validaciones.validarCorreo(correo) == null &&
-                            Validaciones.validarContrasena(contrasena) == null &&
-                            Validaciones.validarRepetirContrasena(contrasena, repetirContrasena) == null
-                    if (valido) {
-                        guardando = true
-                        scope.launch {
-                            val creado = repository.registrarUsuario(nombreUsuario, correo, contrasena)
-                            guardando = false
-                            if (creado) {
-                                Toast.makeText(context, "Cuenta creada correctamente", Toast.LENGTH_SHORT).show()
-                                // Abre el inicio de sesión con el correo ya escrito
-                                Navegacion.abrir(context, InicioSesionActivity::class.java) {
-                                    putExtra("correo", correo.trim().lowercase())
-                                }
-                                (context as? Activity)?.finish()
-                            } else {
-                                errorCorreoRepetido = "Ya existe una cuenta con este correo"
-                            }
-                        }
-                    }
-                },
-                enabled = !guardando,
+                onClick = onRegistrar,
+                enabled = !estado.guardando,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp)
             ) {
-                if (guardando) {
+                if (estado.guardando) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(22.dp),
                         strokeWidth = 2.dp,

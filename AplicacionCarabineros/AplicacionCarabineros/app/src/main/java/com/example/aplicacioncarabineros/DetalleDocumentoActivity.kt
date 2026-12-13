@@ -33,6 +33,10 @@ import com.example.aplicacioncarabineros.ui.theme.AplicacionCarabinerosTheme
 import com.example.aplicacioncarabineros.util.ArchivoUtils
 import com.example.aplicacioncarabineros.util.Formato
 import kotlinx.coroutines.launch
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.aplicacioncarabineros.viewmodel.DetalleDocumentoUiState
+import com.example.aplicacioncarabineros.viewmodel.DetalleDocumentoViewModel
 
 /** DETALLE de un documento: visualizar o eliminar */
 class DetalleDocumentoActivity : ComponentActivity() {
@@ -45,29 +49,50 @@ class DetalleDocumentoActivity : ComponentActivity() {
         val documentoId = intent.getLongExtra("documentoId", -1L)
         val repo = DocumentoRepository(AppDatabase.getInstance(this).documentoDao())
 
+        val viewModel = ViewModelProvider(
+            this,
+            DetalleDocumentoViewModel.Factory(documentoId, usuarioId, repo)
+        )[DetalleDocumentoViewModel::class.java]
+
         setContent {
             AplicacionCarabinerosTheme {
-                PantallaDetalle(documentoId, usuarioId, repo)
+                val estado by viewModel.uiState.collectAsStateWithLifecycle()
+                PantallaDetalle(
+                    estado = estado,
+                    onPedirEliminar = { viewModel.pedirConfirmacion() },
+                    onCancelarEliminar = { viewModel.cancelarConfirmacion() },
+                    onConfirmarEliminar = { viewModel.eliminar() },
+                    onErrorMostrado = { viewModel.errorMostrado() }
+                )
             }
         }
     }
 }
 
 @Composable
-fun PantallaDetalle(documentoId: Long, usuarioId: Long, repo: DocumentoRepository) {
+fun PantallaDetalle(
+    estado: DetalleDocumentoUiState,
+    onPedirEliminar: () -> Unit,
+    onCancelarEliminar: () -> Unit,
+    onConfirmarEliminar: () -> Unit,
+    onErrorMostrado: () -> Unit
+) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
 
-    var documento by remember { mutableStateOf<Documento?>(null) }
-    var cargado by remember { mutableStateOf(false) }
-    var mostrarConfirmacion by remember { mutableStateOf(false) }
+    // Cuando el documento se eliminó: avisa y vuelve a la lista (que se actualiza sola)
+    LaunchedEffect(estado.documentoEliminado) {
+        if (estado.documentoEliminado) {
+            Toast.makeText(context, "Documento eliminado", Toast.LENGTH_SHORT).show()
+            (context as? Activity)?.finish()
+        }
+    }
 
-    // Se busca el documento en la BD al abrir la pantalla
-    LaunchedEffect(documentoId) {
-        val encontrado = repo.buscarPorId(documentoId)
-        // Seguridad: solo se muestra si pertenece al usuario conectado
-        documento = if (encontrado?.usuarioId == usuarioId) encontrado else null
-        cargado = true
+    // Si falló la eliminación: muestra el error una vez
+    LaunchedEffect(estado.errorEliminar) {
+        estado.errorEliminar?.let { mensaje ->
+            Toast.makeText(context, mensaje, Toast.LENGTH_LONG).show()
+            onErrorMostrado()
+        }
     }
 
     Scaffold(
@@ -78,12 +103,12 @@ fun PantallaDetalle(documentoId: Long, usuarioId: Long, repo: DocumentoRepositor
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            val doc = documento
+            val doc = estado.documento
             when {
-                !cargado -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                estado.cargando -> CircularProgressIndicator(Modifier.align(Alignment.Center))
 
                 doc == null -> Text(
-                    "El documento no existe o fue eliminado",
+                    estado.errorCarga ?: "El documento no existe o fue eliminado",
                     modifier = Modifier.align(Alignment.Center)
                 )
 
@@ -102,35 +127,28 @@ fun PantallaDetalle(documentoId: Long, usuarioId: Long, repo: DocumentoRepositor
                         }
                     },
                     onAbrirExterno = { abrirExterno(context, doc) },
-                    onEliminar = { mostrarConfirmacion = true }
+                    onEliminar = onPedirEliminar
                 )
             }
         }
     }
 
     // Diálogo de confirmación antes de ELIMINAR
-    val docAEliminar = documento
-    if (mostrarConfirmacion && docAEliminar != null) {
+    val docAEliminar = estado.documento
+    if (estado.mostrarConfirmacion && docAEliminar != null) {
         AlertDialog(
-            onDismissRequest = { mostrarConfirmacion = false },
+            onDismissRequest = onCancelarEliminar,
             icon = { Icon(Icons.Filled.Delete, contentDescription = null) },
             title = { Text("¿Eliminar documento?") },
             text = { Text("Se eliminará \"${docAEliminar.titulo}\" de forma permanente. Esta acción no se puede deshacer.") },
             confirmButton = {
                 TextButton(
-                    onClick = {
-                        mostrarConfirmacion = false
-                        scope.launch {
-                            repo.eliminar(docAEliminar)
-                            Toast.makeText(context, "Documento eliminado", Toast.LENGTH_SHORT).show()
-                            (context as? Activity)?.finish() // vuelve a la lista (se actualiza sola)
-                        }
-                    },
+                    onClick = onConfirmarEliminar,
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 ) { Text("Eliminar") }
             },
             dismissButton = {
-                TextButton(onClick = { mostrarConfirmacion = false }) { Text("Cancelar") }
+                TextButton(onClick = onCancelarEliminar) { Text("Cancelar") }
             }
         )
     }

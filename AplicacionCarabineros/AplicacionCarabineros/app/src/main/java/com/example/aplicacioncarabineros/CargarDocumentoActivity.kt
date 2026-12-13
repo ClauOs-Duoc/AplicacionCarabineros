@@ -38,6 +38,10 @@ import com.example.aplicacioncarabineros.util.ArchivoUtils
 import com.example.aplicacioncarabineros.util.Formato
 import com.example.aplicacioncarabineros.util.Validaciones
 import kotlinx.coroutines.launch
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.aplicacioncarabineros.viewmodel.CargarDocumentoUiState
+import com.example.aplicacioncarabineros.viewmodel.CargarDocumentoViewModel
 
 /** CARGAR DOCUMENTOS (PDF o Word) */
 class CargarDocumentoActivity : ComponentActivity() {
@@ -48,45 +52,50 @@ class CargarDocumentoActivity : ComponentActivity() {
         val usuarioId = obtenerUsuarioOSalir() ?: return
         val repo = DocumentoRepository(AppDatabase.getInstance(this).documentoDao())
 
+        val viewModel = ViewModelProvider(
+            this,
+            CargarDocumentoViewModel.Factory(applicationContext, usuarioId, repo)
+        )[CargarDocumentoViewModel::class.java]
+
         setContent {
             AplicacionCarabinerosTheme {
-                PantallaCargarDocumento(repo, usuarioId)
+                val estado by viewModel.uiState.collectAsStateWithLifecycle()
+                PantallaCargarDocumento(
+                    estado = estado,
+                    onArchivoSeleccionado = { viewModel.seleccionarArchivo(it) },
+                    onTituloChange = { viewModel.cambiarTitulo(it) },
+                    onGuardar = { viewModel.guardar() }
+                )
             }
         }
     }
 }
 
 @Composable
-fun PantallaCargarDocumento(repo: DocumentoRepository, usuarioId: Long) {
+fun PantallaCargarDocumento(
+    estado: CargarDocumentoUiState,
+    onArchivoSeleccionado: (Uri) -> Unit,
+    onTituloChange: (String) -> Unit,
+    onGuardar: () -> Unit
+) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
 
-    var uriSeleccionada by rememberSaveable { mutableStateOf<Uri?>(null) }
-    var titulo by rememberSaveable { mutableStateOf("") }
-    var intentoEnviar by rememberSaveable { mutableStateOf(false) }
-    var guardando by remember { mutableStateOf(false) }
-
-    // Datos del archivo elegido (nombre, tamaño, tipo). Se recalcula si cambia la Uri.
-    val info = remember(uriSeleccionada) {
-        uriSeleccionada?.let { ArchivoUtils.obtenerInfo(context, it) }
+    // Cuando el documento se guardó: avisa y vuelve a la lista
+    LaunchedEffect(estado.documentoGuardado) {
+        if (estado.documentoGuardado) {
+            Toast.makeText(context, "Documento cargado correctamente", Toast.LENGTH_SHORT).show()
+            (context as? Activity)?.finish()
+        }
     }
 
     // RECURSO NATIVO: abre el selector de archivos de Android filtrando PDF y Word
     val selectorArchivos = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) {
-            uriSeleccionada = uri
-            // Si el título está vacío, se sugiere el nombre del archivo sin extensión
-            if (titulo.isBlank()) {
-                titulo = ArchivoUtils.obtenerInfo(context, uri).nombre.substringBeforeLast('.')
-            }
-        }
+        if (uri != null) onArchivoSeleccionado(uri)
     }
 
-    // El error de tipo/tamaño se muestra apenas se elige; el de "falta archivo" al enviar
-    val errorArchivo = if (info != null || intentoEnviar) ArchivoUtils.validarArchivo(info) else null
-    val errorTitulo = if (intentoEnviar) Validaciones.validarTitulo(titulo) else null
+    val errorArchivo = estado.errorArchivo
 
     Scaffold(
         topBar = { BarraSuperior(titulo = "Cargar documento", mostrarVolver = true) }
@@ -106,7 +115,7 @@ fun PantallaCargarDocumento(repo: DocumentoRepository, usuarioId: Long) {
                 modifier = Modifier.fillMaxWidth()
             ) {
                 // ANIMACIÓN: cambia con transición entre "sin archivo" y "archivo elegido"
-                AnimatedContent(targetState = info, label = "zonaArchivo") { archivo ->
+                AnimatedContent(targetState = estado.infoArchivo, label = "zonaArchivo") { archivo ->
                     if (archivo == null) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -170,43 +179,32 @@ fun PantallaCargarDocumento(repo: DocumentoRepository, usuarioId: Long) {
             Text("2. Escribe un título", style = MaterialTheme.typography.titleMedium)
 
             CampoTexto(
-                valor = titulo,
-                onCambio = { titulo = it },
+                valor = estado.titulo,
+                onCambio = onTituloChange,
                 etiqueta = "Título del documento",
                 icono = Icons.Filled.Title,
-                error = errorTitulo
+                error = estado.errorTitulo
             )
+
+            // Error general (por ejemplo, si falla al copiar el archivo)
+            if (estado.errorGeneral != null) {
+                Text(
+                    text = estado.errorGeneral,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
 
             Spacer(Modifier.height(8.dp))
 
             Button(
-                onClick = {
-                    intentoEnviar = true
-                    val uri = uriSeleccionada
-                    val valido = uri != null &&
-                            ArchivoUtils.validarArchivo(info) == null &&
-                            Validaciones.validarTitulo(titulo) == null
-
-                    if (valido && uri != null) {
-                        guardando = true
-                        scope.launch {
-                            try {
-                                repo.guardar(context, uri, titulo, usuarioId)
-                                Toast.makeText(context, "Documento cargado correctamente", Toast.LENGTH_SHORT).show()
-                                (context as? Activity)?.finish() // vuelve a la lista
-                            } catch (e: Exception) {
-                                guardando = false
-                                Toast.makeText(context, "Error al cargar: ${e.message}", Toast.LENGTH_LONG).show()
-                            }
-                        }
-                    }
-                },
-                enabled = !guardando,
+                onClick = onGuardar,
+                enabled = !estado.guardando,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)
             ) {
-                if (guardando) {
+                if (estado.guardando) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(22.dp),
                         strokeWidth = 2.dp,

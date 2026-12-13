@@ -7,6 +7,7 @@ import androidx.room.Query
 import com.example.aplicacioncarabineros.model.Alumno
 import com.example.aplicacioncarabineros.model.AlumnoConGrupo
 import kotlinx.coroutines.flow.Flow
+import androidx.room.Upsert
 
 /** Consultas SQL de la tabla alumnos */
 @Dao
@@ -39,4 +40,12 @@ interface AlumnoDAO {
 
     @Query("SELECT COUNT(*) FROM alumnos")
     fun contar(): Flow<Int>
+
+    // Guarda la copia de un alumno que viene de la API
+    @Upsert
+    suspend fun guardar(alumno: Alumno)
+
+    // Evita choques con un alumno creado sin conexión que tenga el mismo RUT
+    @Query("DELETE FROM alumnos WHERE rut = :rut AND id != :id")
+    suspend fun eliminarOtrosConRut(rut: String, id: Long)
 }

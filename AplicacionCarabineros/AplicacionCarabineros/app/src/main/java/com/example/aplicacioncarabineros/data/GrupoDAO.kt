@@ -7,6 +7,7 @@ import androidx.room.Transaction
 import com.example.aplicacioncarabineros.model.Grupo
 import com.example.aplicacioncarabineros.model.GrupoConIntegrantes
 import kotlinx.coroutines.flow.Flow
+import androidx.room.Upsert
 
 /**
  * Consultas SQL de la tabla grupos.
@@ -45,6 +46,31 @@ abstract class GrupoDAO {
         val numero = numeroMaximo() + 1   // nunca se repite, aunque se borren grupos
         val grupoId = insertar(Grupo(numero = numero))
         asignarAlumnos(idsAlumnos, grupoId)
+        return numero
+    }
+
+    // Guarda la copia de un grupo que viene de la API
+    @Upsert
+    abstract suspend fun guardar(grupo: Grupo)
+
+    // Evita choques con un grupo creado sin conexión que tenga el mismo número
+    @Query("DELETE FROM grupos WHERE numero = :numero AND id != :id")
+    abstract suspend fun eliminarOtrosConNumero(numero: Int, id: Long)
+
+    /** Copia a Room un grupo que viene de la API, con sus alumnos asignados (todo o nada). */
+    @Transaction
+    open suspend fun guardarDesdeServidor(grupo: Grupo, idsAlumnos: List<Long>) {
+        eliminarOtrosConNumero(grupo.numero, grupo.id)
+        guardar(grupo)
+        asignarAlumnos(idsAlumnos, grupo.id)
+    }
+
+    /** Crea un grupo SIN conexión: id local y número siguiente al más alto que haya en Room. */
+    @Transaction
+    open suspend fun crearGrupoLocal(idGrupo: Long, idsAlumnos: List<Long>): Int {
+        val numero = numeroMaximo() + 1
+        insertar(Grupo(id = idGrupo, numero = numero))
+        asignarAlumnos(idsAlumnos, idGrupo)
         return numero
     }
 }

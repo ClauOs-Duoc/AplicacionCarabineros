@@ -4,7 +4,6 @@
 package com.example.aplicacioncarabineros.ui.componentes
 
 import android.app.Activity
-import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -50,6 +49,7 @@ import com.example.aplicacioncarabineros.EditarUsuarioActivity
 import com.example.aplicacioncarabineros.ListaAlumnosActivity
 import com.example.aplicacioncarabineros.ListaDocumentosActivity
 import com.example.aplicacioncarabineros.ListaGruposActivity
+import com.example.aplicacioncarabineros.ListaRubricasActivity
 import com.example.aplicacioncarabineros.PerfilActivity
 
 /**
@@ -144,8 +144,9 @@ fun BarraSuperior(
             title = { Text("Aplicación Carabineros") },
             text = {
                 Text(
-                    "Versión 1.0\n\nGestión de alumnos, grupos y documentos (PDF y Word). " +
-                        "Rúbricas: próximamente.\n\nKotlin, Jetpack Compose, Material 3 y Room."
+                    "Versión 1.0\n\nGestión de alumnos, grupos, documentos (PDF y Word) " +
+                        "y evaluación con rúbricas (nota 1,0 a 7,0).\n\n" +
+                        "Kotlin, Jetpack Compose, Material 3, Room, Retrofit, API Spring Boot y clima Open-Meteo."
                 )
             },
             confirmButton = {
@@ -180,7 +181,7 @@ fun DialogoCerrarSesion(onCerrar: () -> Unit) {
 
 /**
  * BARRA INFERIOR con los 5 botones del proyecto original:
- * Inicio, Alumnos, Grupos, Rúbricas (próximamente) y Documentos.
+ * Inicio, Alumnos, Grupos, Rúbricas y Documentos.
  */
 @Composable
 fun BarraInferior(actual: String) {
@@ -197,9 +198,8 @@ fun BarraInferior(actual: String) {
             ItemBarra(Icons.Filled.Groups, "Grupos", actual == "Grupos", Modifier.weight(1f)) {
                 if (actual != "Grupos") Navegacion.irASeccion(context, ListaGruposActivity::class.java)
             }
-            // Antes "Pendiente": queda reservado para las rúbricas
             ItemBarra(Icons.Filled.Quiz, "Rúbricas", actual == "Rúbricas", Modifier.weight(1f)) {
-                Toast.makeText(context, "Rúbricas: próximamente", Toast.LENGTH_SHORT).show()
+                if (actual != "Rúbricas") Navegacion.irASeccion(context, ListaRubricasActivity::class.java)
             }
             ItemBarra(Icons.Filled.Description, "Documentos", actual == "Documentos", Modifier.weight(1f)) {
                 if (actual != "Documentos") Navegacion.irASeccion(context, ListaDocumentosActivity::class.java)

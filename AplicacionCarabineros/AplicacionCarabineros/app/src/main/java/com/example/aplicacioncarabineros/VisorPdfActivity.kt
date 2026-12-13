@@ -23,6 +23,10 @@ import com.example.aplicacioncarabineros.ui.theme.AplicacionCarabinerosTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.aplicacioncarabineros.viewmodel.VisorPdfUiState
+import com.example.aplicacioncarabineros.viewmodel.VisorPdfViewModel
 
 /**
  * VISUALIZAR documentos PDF dentro de la app.
@@ -36,9 +40,15 @@ class VisorPdfActivity : ComponentActivity() {
         val ruta = intent.getStringExtra("ruta") ?: ""
         val titulo = intent.getStringExtra("titulo") ?: "Documento"
 
+        val viewModel = ViewModelProvider(
+            this,
+            VisorPdfViewModel.Factory(ruta)
+        )[VisorPdfViewModel::class.java]
+
         setContent {
             AplicacionCarabinerosTheme {
-                PantallaVisorPdf(ruta, titulo)
+                val estado by viewModel.uiState.collectAsStateWithLifecycle()
+                PantallaVisorPdf(estado, titulo)
             }
         }
     }
@@ -84,20 +94,8 @@ class LectorPdf(archivo: File) {
 }
 
 @Composable
-fun PantallaVisorPdf(ruta: String, titulo: String) {
-    // Se abre el PDF una sola vez (null si el archivo no existe o está dañado)
-    val lector = remember(ruta) {
-        try {
-            LectorPdf(File(ruta))
-        } catch (e: Exception) {
-            null
-        }
-    }
-
-    // Al salir de la pantalla se libera el archivo
-    DisposableEffect(lector) {
-        onDispose { lector?.cerrar() }
-    }
+fun PantallaVisorPdf(estado: VisorPdfUiState, titulo: String) {
+    val lector = estado.lector
 
     Scaffold(
         topBar = { BarraSuperior(titulo = titulo, mostrarVolver = true, mostrarMenu = false) }
@@ -109,7 +107,7 @@ fun PantallaVisorPdf(ruta: String, titulo: String) {
                     .padding(innerPadding),
                 contentAlignment = Alignment.Center
             ) {
-                Text("No se pudo abrir el PDF. El archivo puede estar dañado.")
+                Text(estado.error ?: "No se pudo abrir el PDF. El archivo puede estar dañado.")
             }
         } else {
             LazyColumn(
