@@ -172,11 +172,13 @@ o `.\gradlew testDebugUnitTest`.
 - Mejoras planificadas: autenticación por token (JWT) en la API y hash con sal (BCrypt) en el servidor.
 
 ## Cobertura de pruebas
-- Cobertura medida con JaCoCo (incluido en Android Gradle Plugin, `enableUnitTestCoverage = true` en `debug`).
-- Generar: `.\gradlew createDebugUnitTestCoverageReport`
-- Reporte: `app/build/reports/coverage/test/debug/index.html` · captura en [`docs/cobertura.png`](docs/).
+- Las 86 pruebas cubren la lógica de repositorios (Usuario, Alumno, Rúbrica, Clima), validaciones,
+  cálculo de notas, errores de red e ids locales, con dobles de prueba (Fakes), sin internet ni emulador.
+- Cobertura medida con JaCoCo (incluido en Android Gradle Plugin, `enableUnitTestCoverage = true` en `debug`):
+  `.\gradlew createDebugUnitTestCoverageReport` → `app/build/reports/coverage/test/debug/index.html`.
+- Pendiente: pruebas de los ViewModels.
 
 ## 9. Planificación y trabajo colaborativo
 - Tablero Trello: https://trello.com/b/N2oeqrks/aplicacioncarabineros (tarjetas asignadas por integrante, con etiquetas y checklist).
 - Commits por persona: pestaña **Insights → Contributors** de cada repositorio, o `git shortlog -sn`.
-- App: commits de Claudio Osorio y Roberto Castro · API: commits de Roberto Castro y Claudio Osorio.
+- App: commits de Claudio Osorio y Roberto Castro · API: commits de Roberto Castro.

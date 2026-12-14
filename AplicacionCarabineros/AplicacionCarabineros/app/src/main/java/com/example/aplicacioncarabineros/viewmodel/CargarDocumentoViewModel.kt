@@ -51,11 +51,10 @@ class CargarDocumentoViewModel(
 
         _uiState.update { it.copy(intentoEnviar = true) }
 
-        val uri = estado.uriSeleccionada
-        val valido = uri != null &&
-                ArchivoUtils.validarArchivo(estado.infoArchivo) == null &&
+        val uri = estado.uriSeleccionada ?: return   // sin archivo elegido no se guarda
+        val valido = ArchivoUtils.validarArchivo(estado.infoArchivo) == null &&
                 Validaciones.validarTitulo(estado.titulo) == null
-        if (!valido || uri == null) return
+        if (!valido) return
 
         _uiState.update { it.copy(guardando = true, errorGeneral = null) }
 
